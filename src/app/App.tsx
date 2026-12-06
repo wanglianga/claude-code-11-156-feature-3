@@ -4,14 +4,17 @@ import { Inspector } from './Inspector';
 import { StepPanel } from './StepPanel';
 import { HistoryPanel } from './HistoryPanel';
 import { BenchmarkPanel } from './BenchmarkPanel';
+import { SiphonPanel } from './SiphonPanel';
 import { useLab } from './useLab';
+import { useSiphonAnalysis } from './useSiphonAnalysis';
 import { EXAMPLES } from '../core/examples';
 
 export default function App() {
   const lab = useLab();
   const [connectMode, setConnectMode] = useState(false);
   const [publishMsg, setPublishMsg] = useState<string[] | null>(null);
-  const [tab, setTab] = useState<'run' | 'bench'>('run');
+  const [tab, setTab] = useState<'run' | 'siphon' | 'bench'>('run');
+  const siphon = useSiphonAnalysis(lab.committed, lab.run.marking);
 
   const enabledIds = useMemo(() => {
     const set = new Set<string>();
@@ -26,6 +29,9 @@ export default function App() {
   const selectedId = lab.selection?.id ?? null;
 
   const dirty = useMemo(() => JSON.stringify(lab.draft) !== JSON.stringify(lab.committed), [lab.draft, lab.committed]);
+  // 草稿与已提交定义不一致时，结构高亮只属于旧/已提交结构：抑制画布叠加，避免顺着同名库所猜身份
+  const canvasSiphonHighlight = dirty || siphon.stale ? null : siphon.highlight;
+  const canvasSiphonAllZero = canvasSiphonHighlight ? (siphon.overlay?.allZero ?? false) : false;
 
   // Delete / Backspace 删除被选节点（输入框聚焦时不触发）
   useEffect(() => {
@@ -96,6 +102,7 @@ export default function App() {
 
       <div className="tabs">
         <button className={`tab ${tab === 'run' ? 'active' : ''}`} onClick={() => setTab('run')}>运行台</button>
+        <button className={`tab ${tab === 'siphon' ? 'active' : ''}`} onClick={() => setTab('siphon')}>虹吸集（结构）</button>
         <button className={`tab ${tab === 'bench' ? 'active' : ''}`} onClick={() => setTab('bench')}>执行器基准</button>
       </div>
 
@@ -110,6 +117,8 @@ export default function App() {
               selectedId={selectedId}
               touchedIds={touchedIds}
               connectMode={connectMode}
+              siphonHighlight={null}
+              siphonAllZero={false}
               onSelect={lab.setSelection}
               onMove={lab.moveNode}
               onConnect={lab.addArc}
@@ -120,6 +129,41 @@ export default function App() {
             <Inspector lab={lab} />
             <StepPanel lab={lab} />
             <HistoryPanel lab={lab} />
+          </aside>
+        </div>
+      ) : tab === 'siphon' ? (
+        <div className="main-grid">
+          <div className="canvas-area">
+            <Canvas
+              def={lab.draft}
+              marking={lab.run.marking}
+              committedIds={committedIds}
+              enabledIds={enabledIds}
+              selectedId={selectedId}
+              touchedIds={touchedIds}
+              connectMode={connectMode}
+              siphonHighlight={canvasSiphonHighlight}
+              siphonAllZero={canvasSiphonAllZero}
+              onSiphonMemberClick={siphon.toggleMember}
+              onSelect={lab.setSelection}
+              onMove={lab.moveNode}
+              onConnect={lab.addArc}
+              onAddNode={lab.addNode}
+            />
+            {dirty && (
+              <div className="failure-box small" style={{ marginBottom: 0 }}>
+                草稿与已提交定义不一致：虹吸结构基于已提交定义计算，画布已暂停结构高亮，发布后重新枚举即可。
+              </div>
+            )}
+          </div>
+          <aside className="side">
+            <SiphonPanel
+              api={siphon}
+              committed={lab.committed}
+              marking={lab.run.marking}
+              dirty={dirty}
+              enabledIds={enabledIds}
+            />
           </aside>
         </div>
       ) : (

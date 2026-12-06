@@ -1,6 +1,14 @@
 import { useRef, useState } from 'react';
 import { Arc, NetDefinition, NetNode, PlaceNode, TransitionNode } from '../core/engine';
 
+interface SiphonCanvasHighlight {
+  placeIds: Set<string>;
+  producerTransitionIds: Set<string>;
+  arcIds: Set<string>;
+  /** 其中“变迁从 S 内正权消费”的见证弧 */
+  consumedWitnessArcIds: Set<string>;
+}
+
 interface CanvasProps {
   def: NetDefinition;
   marking: Record<string, number>;
@@ -10,6 +18,12 @@ interface CanvasProps {
   selectedId: string | null;
   touchedIds: Set<string>;
   connectMode: boolean;
+  /** 选中虹吸集的结构高亮；为空表示不叠加 */
+  siphonHighlight: SiphonCanvasHighlight | null;
+  /** 选中虹吸集当前是否真全零（只有全零才画“已不可恢复”红色） */
+  siphonAllZero: boolean;
+  /** 虹吸页点成员库所：展开/收起该成员的移除破坏证据 */
+  onSiphonMemberClick?: (placeId: string) => void;
   onSelect: (sel: { kind: 'node' | 'arc'; id: string } | null) => void;
   onMove: (id: string, x: number, y: number) => void;
   onConnect: (source: string, target: string) => { ok: boolean; reason?: string };
@@ -39,7 +53,7 @@ function borderPoint(n: NetNode, toward: { x: number; y: number }) {
 }
 
 export function Canvas(props: CanvasProps) {
-  const { def, marking, committedIds, enabledIds, selectedId, touchedIds, connectMode } = props;
+  const { def, marking, committedIds, enabledIds, selectedId, touchedIds, connectMode, siphonHighlight, siphonAllZero, onSiphonMemberClick } = props;
   const svgRef = useRef<SVGSVGElement>(null);
   const [pendingSource, setPendingSource] = useState<string | null>(null);
   const [drag, setDrag] = useState<{ id: string; startX: number; startY: number; moved: boolean } | null>(null);
@@ -94,6 +108,11 @@ export function Canvas(props: CanvasProps) {
       const r = props.onConnect(pendingSource, n.id);
       if (!r.ok) flashNotice(r.reason ?? '连线失败');
       setPendingSource(null);
+      return;
+    }
+    // 虹吸页点成员库所：展开“去掉它后谁破坏条件”的证据，不改成普通对象选择
+    if (onSiphonMemberClick && n.kind === 'place' && siphonHighlight?.placeIds.has(n.id)) {
+      onSiphonMemberClick(n.id);
       return;
     }
     props.onSelect({ kind: 'node', id: n.id });
@@ -154,9 +173,12 @@ export function Canvas(props: CanvasProps) {
         {def.arcs.map((a) => {
           const { d, mx, my } = arcPath(a);
           const isSel = selectedId === a.id;
+          const inSiphon = siphonHighlight?.arcIds.has(a.id) ?? false;
+          const isWitness = siphonHighlight?.consumedWitnessArcIds.has(a.id) ?? false;
+          const arcClass = `arc ${isSel ? 'selected' : ''} ${inSiphon ? 'siphon-arc' : ''} ${isWitness ? 'siphon-witness' : ''}`;
           return (
             <g key={a.id} className="arc-group" onClick={(e) => { e.stopPropagation(); props.onSelect({ kind: 'arc', id: a.id }); }}>
-              <path d={d} className={`arc ${isSel ? 'selected' : ''}`} markerEnd={`url(#${isSel ? 'arrow-selected' : 'arrow'})`} />
+              <path d={d} className={arcClass} markerEnd={`url(#${isSel ? 'arrow-selected' : 'arrow'})`} />
               <g transform={`translate(${mx}, ${my})`} className="arc-label">
                 <rect x="-11" y="-11" width="22" height="22" rx="11" />
                 <text textAnchor="middle" dominantBaseline="central">{a.weight}</text>
@@ -171,10 +193,12 @@ export function Canvas(props: CanvasProps) {
           const isPending = pendingSource === n.id;
           const touched = n.kind === 'place' && touchedIds.has(n.id);
           const unpublished = !committedIds.has(n.id);
+          const inSiphon = n.kind === 'place' && (siphonHighlight?.placeIds.has(n.id) ?? false);
+          const isProducer = n.kind === 'transition' && (siphonHighlight?.producerTransitionIds.has(n.id) ?? false);
           if (n.kind === 'place') return (
             <g
               key={n.id}
-              className={`node place ${isSel ? 'selected' : ''} ${isPending ? 'pending' : ''} ${touched ? 'touched' : ''}`}
+              className={`node place ${isSel ? 'selected' : ''} ${isPending ? 'pending' : ''} ${touched ? 'touched' : ''} ${inSiphon ? 'siphon-member' : ''} ${inSiphon && siphonAllZero ? 'siphon-lost' : ''}`}
               transform={`translate(${n.x}, ${n.y})`}
               onPointerDown={(e) => handleNodePointerDown(e, n)}
               onClick={() => handleNodeClick(n)}
@@ -184,7 +208,8 @@ export function Canvas(props: CanvasProps) {
               <text className="marking-text" textAnchor="middle" dominantBaseline="central">
                 {marking[n.id] ?? 0}/{n.capacity}
               </text>
-              {unpublished && <text className="badge" y={PLACE_R + 16} textAnchor="middle">未发布</text>}
+              {inSiphon && siphonAllZero && <text className="badge siphon-lost-badge" y={PLACE_R + 16} textAnchor="middle">已不可恢复</text>}
+              {unpublished && !inSiphon && <text className="badge" y={PLACE_R + 16} textAnchor="middle">未发布</text>}
             </g>
           );
           const t = n as TransitionNode;
@@ -192,7 +217,7 @@ export function Canvas(props: CanvasProps) {
           return (
             <g
               key={n.id}
-              className={`node transition ${isSel ? 'selected' : ''} ${isPending ? 'pending' : ''} ${enabled ? 'enabled' : 'disabled'}`}
+              className={`node transition ${isSel ? 'selected' : ''} ${isPending ? 'pending' : ''} ${enabled ? 'enabled' : 'disabled'} ${isProducer ? 'siphon-producer' : ''}`}
               transform={`translate(${n.x}, ${n.y})`}
               onPointerDown={(e) => handleNodePointerDown(e, n)}
               onClick={() => handleNodeClick(n)}

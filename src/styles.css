@@ -141,3 +141,32 @@ button { font-family: inherit; }
   .main-grid { grid-template-columns: 1fr; }
   .side { max-height: none; }
 }
+
+/* ---------------- 虹吸集结构高亮 ---------------- */
+:root {
+  --siphon: #7c3aed;
+  --siphon-soft: #efe7fd;
+  --witness: #0f766e;
+}
+/* 成员库所：紫色结构描边（区别于命中橙、选中蓝） */
+.place.siphon-member circle { stroke: var(--siphon); stroke-width: 4; fill: var(--siphon-soft); }
+/* 只有真全零才叠加“已不可恢复”红 */
+.place.siphon-lost circle { stroke: var(--bad); stroke-width: 5; fill: var(--bad-soft); }
+.siphon-lost-badge { fill: var(--bad); font-size: 10px; font-weight: 700; }
+/* 生产者变迁：紫色外框，内部仍按可发射/不可发射着色 */
+.transition.siphon-producer rect { stroke: var(--siphon); stroke-width: 3; }
+/* S 内正权弧：输出弧紫、消费见证弧青并加粗 */
+.arc.siphon-arc { stroke: var(--siphon); stroke-width: 2.5; }
+.arc.siphon-witness { stroke: var(--witness); stroke-width: 3.5; }
+
+.siphon-panel { max-width: none; }
+.siphon-counter-table td { text-align: left; }
+.siphon-counter-table td:last-child { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.siphon-chip-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
+.siphon-chip { border-color: var(--siphon); color: var(--siphon); }
+.siphon-member-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.siphon-member { border-color: var(--siphon); color: var(--siphon); }
+.siphon-detail h4 { margin-top: 14px; }
+.witness-list { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+.removal-card { margin: 6px 0; display: flex; flex-direction: column; gap: 4px; }
+.ok-text { color: var(--ok); font-weight: 700; }
